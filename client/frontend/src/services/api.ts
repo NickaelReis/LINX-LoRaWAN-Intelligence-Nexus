@@ -36,6 +36,44 @@ export function getAccessTokenSnapshot(): string | null {
 }
 
 /**
+ * Conectividade observada pelo interceptor de resposta. Vive no módulo (fora
+ * do React) para ser a fonte única de verdade entre o axios e o header; o
+ * React assina via `useSyncExternalStore`.
+ */
+let backendOnline = true;
+const backendOnlineListeners = new Set<() => void>();
+
+function notifyBackendOnlineChange(): void {
+  for (const listener of [...backendOnlineListeners]) {
+    try {
+      listener();
+    } catch {
+      // Erros de listener são isolados; o estado do módulo já foi atualizado.
+    }
+  }
+}
+
+/** Atualiza a conectividade e notifica o header apenas em transições. */
+export function setBackendOnline(next: boolean): void {
+  if (backendOnline === next) return;
+  backendOnline = next;
+  notifyBackendOnlineChange();
+}
+
+/** Assina mudanças de conectividade. Retorna a função de cleanup. */
+export function subscribeBackendOnline(listener: () => void): () => void {
+  backendOnlineListeners.add(listener);
+  return () => {
+    backendOnlineListeners.delete(listener);
+  };
+}
+
+/** Snapshot atual de conectividade para `useSyncExternalStore`. */
+export function getBackendOnlineSnapshot(): boolean {
+  return backendOnline;
+}
+
+/**
  * Geração da sessão. Incrementada em qualquer login/logout/expiração; um
  * refresh em voo só aplica o token se a geração capturada no início ainda for
  * a atual. Impede que um refresh lento "ressuscite" uma sessão já encerrada
@@ -91,6 +129,19 @@ function isAbortError(error: unknown): boolean {
     candidate.name === 'CanceledError' ||
     candidate.name === 'AbortError'
   );
+}
+
+/**
+ * Reflete no estado global de conectividade o resultado do interceptor:
+ * 5xx e falhas sem resposta (rede/timeout) marcam offline; cancelamento do
+ * cliente não é indisponibilidade e não altera o estado. Requisições em voo
+ * seguem seu fluxo normal — aqui só lemos o erro, sem abortar nada.
+ */
+function updateBackendConnectivityFromError(error: AxiosError): void {
+  if (isAbortError(error)) return;
+  if (!error.response || error.response.status >= 500) {
+    setBackendOnline(false);
+  }
 }
 
 /**
@@ -393,8 +444,14 @@ api.interceptors.request.use((config) => {
 // A ordem importa: 401 é tratado antes; o retry fica no final da cadeia para
 // não reprocessar o refresh nem conflitar com `_retry`.
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Qualquer resposta bem-sucedida prova que o backend está acessível.
+    setBackendOnline(true);
+    return response;
+  },
   async (error: AxiosError) => {
+    updateBackendConnectivityFromError(error);
+
     if (error.response?.status === 401) {
       const config = error.config as RetryableRequestConfig | undefined;
 
