@@ -155,13 +155,16 @@ describe('History', () => {
     const devEui = 'aabbccddeeff1504';
     const { appId } = await firstTenantAndApp();
     await createDevice(appId, devEui);
-    server.use(
-      telemetryHandler(
+    const fullPage = Array.from({ length: 200 }, (_, index) =>
+      telemetryItem(
         devEui,
-        [telemetryItem(devEui, '2026-12-12T10:00:00Z', { temperature: 25 })],
-        { nextCursor: 'older' },
+        new Date(
+          Date.parse('2026-12-12T10:00:00Z') - index * 60000,
+        ).toISOString(),
+        { temperature: 25 },
       ),
     );
+    server.use(telemetryHandler(devEui, fullPage, { nextCursor: 'older' }));
 
     render(<History />);
 

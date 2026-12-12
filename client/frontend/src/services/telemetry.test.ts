@@ -97,6 +97,37 @@ describe('fetchHistoryWindow', () => {
 
     expect(mocked.get).toHaveBeenCalledTimes(1);
     expect(window.items).toHaveLength(1);
+    // Página incompleta: nada mais a carregar, apesar do cursor sempre não-nulo.
+    expect(window.truncated).toBe(false);
+  });
+
+  it('flags truncation when the no-period page is full', async () => {
+    mocked.get.mockResolvedValueOnce({
+      data: {
+        items: [item('2026-01-02T00:00:00Z', { t: 2 })],
+        next_cursor: 'cursor-1',
+      },
+    });
+
+    const window = await fetchHistoryWindow('aabbccddeeff0011', { limit: 1 });
+
+    expect(window.truncated).toBe(true);
+  });
+
+  it('warns when only the end of the period is set and the page is full', async () => {
+    mocked.get.mockResolvedValueOnce({
+      data: {
+        items: [item('2026-01-02T12:00:00Z', { t: 1 })],
+        next_cursor: 'cursor-1',
+      },
+    });
+
+    const window = await fetchHistoryWindow('aabbccddeeff0011', {
+      to: '2026-01-02T23:59:59.999Z',
+      limit: 1,
+    });
+
+    expect(mocked.get).toHaveBeenCalledTimes(1);
     expect(window.truncated).toBe(true);
   });
 

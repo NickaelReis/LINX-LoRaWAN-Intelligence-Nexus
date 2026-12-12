@@ -76,7 +76,7 @@ export async function fetchHistoryWindow(
   const maxPages = query.maxPages ?? MAX_HISTORY_PAGES;
   const fromMs = query.from ? Date.parse(query.from) : Number.NaN;
   const toMs = query.to ? Date.parse(query.to) : Number.NaN;
-  const lowerBoundMs = Number.isNaN(fromMs) ? toMs : fromMs;
+  const hasFrom = !Number.isNaN(fromMs);
 
   const items: TelemetryItem[] = [];
   const seen = new Set<string>();
@@ -100,15 +100,19 @@ export async function fetchHistoryWindow(
       return { items, truncated: false };
     }
 
-    if (Number.isNaN(lowerBoundMs)) {
-      // Sem período selecionado, "histórico" significa os N eventos mais
-      // recentes; avisamos quando ainda existe passado não carregado.
-      return { items, truncated: result.next_cursor !== null };
+    // `next_cursor` do backend é sempre não-nulo quando há itens (não sinaliza
+    // "tem mais"), então truncamento é inferido pela página ter vindo cheia.
+    const pageIsFull = result.items.length >= limit;
+
+    if (!hasFrom) {
+      // Sem limite inferior, "histórico" significa a página mais recente (até
+      // `to`, quando informado); avisamos só quando ainda há passado carregável.
+      return { items, truncated: pageIsFull && result.next_cursor !== null };
     }
 
     const oldest = result.items[result.items.length - 1];
     const oldestMs = Date.parse(oldest.time);
-    if (!Number.isNaN(oldestMs) && oldestMs <= lowerBoundMs) {
+    if (!Number.isNaN(oldestMs) && oldestMs <= fromMs) {
       return { items, truncated: false };
     }
 

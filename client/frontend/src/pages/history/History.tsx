@@ -217,6 +217,7 @@ export default function History() {
             onChange={(e) => {
               setSelectedAppId(e.target.value);
               setSelectedDevEui('');
+              setMetric('all');
             }}
             options={
               hasApp
